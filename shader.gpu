@@ -1,0 +1,102 @@
+// ---------------------------------------------------------------------------
+// Surface shaders: Gouraud shading
+//
+// Illumination I = Ambient + Diffuse + Specular is calculated per VERTEX
+// in the vertex shader. The resulting color is passed to the fragment shader
+// through a varying and is linearly interpolated across each triangle by
+// the hardware - that is exactly Gouraud shading.
+//
+// The surface is open (it has two sides), so the vertex shader calculates
+// the color for both sides: with normal N (front) and with -N (back).
+// The fragment shader picks one of them using gl_FrontFacing.
+// ---------------------------------------------------------------------------
+
+// Vertex shader
+const vertexShaderSource = `
+attribute vec3 vertex;
+attribute vec3 normal;
+
+uniform mat4 ModelViewMatrix;
+uniform mat4 ProjectionMatrix;
+uniform mat4 NormalMatrix;      // transpose(inverse(ModelViewMatrix))
+uniform vec3 lightPosition;     // light position in view (eye) coordinates
+
+varying vec3 vColorFront;
+varying vec3 vColorBack;
+
+// Light source and material intensities (hardcoded)
+const vec3  lightAmbient  = vec3(0.15, 0.15, 0.15);
+const vec3  lightDiffuse  = vec3(0.85, 0.85, 0.85);
+const vec3  lightSpecular = vec3(0.70, 0.70, 0.70);
+const float shininess     = 40.0;
+
+const vec3  materialFront = vec3(1.00, 0.62, 0.20);    // orange
+const vec3  materialBack  = vec3(0.25, 0.55, 1.00);    // blue
+
+vec3 Illumination(vec3 N, vec3 L, vec3 V, vec3 material) {
+    vec3 ambient = lightAmbient * material;
+
+    float lambert = max(dot(N, L), 0.0);
+    vec3 diffuse = lightDiffuse * material * lambert;
+
+    vec3 specular = vec3(0.0);
+    if (lambert > 0.0) {
+        vec3 R = reflect(-L, N);
+        specular = lightSpecular * pow(max(dot(R, V), 0.0), shininess);
+    }
+
+    return ambient + diffuse + specular;
+}
+
+void main() {
+    vec4 posView = ModelViewMatrix * vec4(vertex, 1.0);
+
+    vec3 N = normalize((NormalMatrix * vec4(normal, 0.0)).xyz);
+    vec3 L = normalize(lightPosition - posView.xyz);
+    vec3 V = normalize(-posView.xyz);   // direction towards the viewer
+
+    vColorFront = Illumination( N, L, V, materialFront);
+    vColorBack  = Illumination(-N, L, V, materialBack);
+
+    gl_Position = ProjectionMatrix * posView;
+}`;
+
+
+// Fragment shader
+const fragmentShaderSource = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+   precision highp float;
+#else
+   precision mediump float;
+#endif
+
+varying vec3 vColorFront;
+varying vec3 vColorBack;
+
+void main() {
+    vec3 color = gl_FrontFacing ? vColorFront : vColorBack;
+    gl_FragColor = vec4(color, 1.0);
+}`;
+
+
+// ---------------------------------------------------------------------------
+// Light marker shaders: draw the light source as a single point
+// ---------------------------------------------------------------------------
+
+const lightVertexShaderSource = `
+attribute vec3 vertex;
+uniform mat4 ProjectionMatrix;
+
+void main() {
+    gl_Position = ProjectionMatrix * vec4(vertex, 1.0);   // vertex is already in eye coordinates
+    gl_PointSize = 12.0;
+}`;
+
+const lightFragmentShaderSource = `
+precision mediump float;
+
+void main() {
+    vec2 c = gl_PointCoord - vec2(0.5);
+    if (dot(c, c) > 0.25) discard;      // round point
+    gl_FragColor = vec4(1.0, 1.0, 0.6, 1.0);
+}`;
