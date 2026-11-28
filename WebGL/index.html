@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+
+
+<title>CGW</title>
+<style>
+    body {
+        background-color: #EEEEEE;
+        font-family: sans-serif;
+    }
+    #controls {
+        margin: 8px 0;
+    }
+    #controls label {
+        display: inline-block;
+        width: 220px;
+    }
+    #controls input[type=range] {
+        width: 300px;
+        vertical-align: middle;
+    }
+</style>
+
+<script src="./Utils/trackball-rotator.js"></script>
+<script src="./Utils/m4.js"></script>
+<script src="./shader.gpu"></script>
+<script src="./model.js"></script>
+<script src="./main.js"></script>
+
+</head>
+<body onload="init()">
+
+<h2>Richmond's Minimal Surface: texture rotation around a point</h2>
+
+<p id="message">Drag your mouse on the surface to rotate it.
+The yellow dot is the light source.
+Keys <b>A / D</b> move the green rotation point along u, keys <b>W / S</b> along v.</p>
+
+<div id="controls">
+    <div>
+        <label for="uSlider">U granularity (r): <b id="uValue"></b></label>
+        <input type="range" id="uSlider" min="2" max="100" value="60">
+    </div>
+    <div>
+        <label for="vSlider">V granularity (phi): <b id="vValue"></b></label>
+        <input type="range" id="vSlider" min="3" max="200" value="150">
+    </div>
+    <div>
+        <label for="angleSlider">Texture rotation: <b id="angleValue"></b></label>
+        <input type="range" id="angleSlider" min="-180" max="180" value="0">
+        <small id="pointInfo"></small>
+    </div>
+    <div>
+        <label for="viewSelect">View</label>
+        <select id="viewSelect">
+            <option value="0" selected>All layers combined</option>
+            <option value="1">Diffuse texture only</option>
+            <option value="2">Specular texture only</option>
+            <option value="3">Normal texture only</option>
+            <option value="4">Lighting only (white material)</option>
+        </select>
+    </div>
+    <div>
+        <label for="normalMapCheck">Use normal map</label>
+        <input type="checkbox" id="normalMapCheck" checked>
+    </div>
+    <div>
+        <label for="animateLight">Rotate light source</label>
+        <input type="checkbox" id="animateLight" checked>
+    </div>
+    <div><small id="stats"></small></div>
+</div>
+
+<div id="canvas-holder">
+   <canvas width="600" height="600" id="webglcanvas" style="background-color:black"></canvas>
+</div>
+
+
+</body></html>
