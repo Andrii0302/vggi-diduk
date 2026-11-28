@@ -1,0 +1,138 @@
+// ---------------------------------------------------------------------------
+// Surface shaders: per-pixel (Phong) lighting with three textures
+//
+//   diffuse texture  - modulates the diffuse (and ambient) component
+//   specular texture - modulates the specular component
+//   normal texture   - tangent-space normals (per pixel)
+//
+// The vertex shader only moves the vertex frame (N, T, position) to eye space.
+// All the lighting is done per pixel in the fragment shader, because the
+// normal comes from a texture.
+// ---------------------------------------------------------------------------
+
+// Vertex shader
+const vertexShaderSource = `
+attribute vec3 vertex;
+attribute vec3 normal;
+attribute vec4 tangent;         // xyz - tangent (dP/dphi), w - handedness
+attribute vec2 texCoord;
+
+uniform mat4 ModelViewMatrix;
+uniform mat4 ProjectionMatrix;
+uniform mat4 NormalMatrix;      // transpose(inverse(ModelViewMatrix))
+
+varying vec3 vPosition;         // eye coordinates
+varying vec3 vNormal;
+varying vec3 vTangent;
+varying float vHandedness;
+varying vec2 vTexCoord;
+
+void main() {
+    vec4 posView = ModelViewMatrix * vec4(vertex, 1.0);
+
+    vPosition   = posView.xyz;
+    vNormal     = (NormalMatrix * vec4(normal, 0.0)).xyz;
+    vTangent    = (ModelViewMatrix * vec4(tangent.xyz, 0.0)).xyz;
+    vHandedness = tangent.w;
+    vTexCoord   = texCoord;
+
+    gl_Position = ProjectionMatrix * posView;
+}`;
+
+
+// Fragment shader
+const fragmentShaderSource = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+   precision highp float;
+#else
+   precision mediump float;
+#endif
+
+uniform sampler2D diffuseMap;
+uniform sampler2D specularMap;
+uniform sampler2D normalMap;
+uniform vec3 lightPosition;     // eye coordinates
+uniform bool useNormalMap;
+uniform int viewMode;           // 0 all, 1 diffuse, 2 specular, 3 normal texture, 4 lighting only
+
+varying vec3 vPosition;
+varying vec3 vNormal;
+varying vec3 vTangent;
+varying float vHandedness;
+varying vec2 vTexCoord;
+
+// Light source intensities (hardcoded)
+const vec3  lightAmbient  = vec3(0.18);
+const vec3  lightDiffuse  = vec3(0.90);
+const vec3  lightSpecular = vec3(1.00);
+const float shininess     = 48.0;
+
+void main() {
+    // --- Gram-Schmidt orthogonalization, priority: NORMAL ------------------
+    // The normal is only normalized and stays exactly as interpolated.
+    // The tangent is made perpendicular to it (the component of T along N
+    // is subtracted), then the bitangent is built as a cross product.
+    vec3 N = normalize(vNormal);
+    vec3 T = normalize(vTangent - N * dot(N, vTangent));
+    vec3 B = cross(N, T) * vHandedness;
+
+    // --- per pixel normal from the normal map -------------------------------
+    vec3 n = N;
+    if (useNormalMap) {
+        vec3 tn = texture2D(normalMap, vTexCoord).rgb * 2.0 - 1.0;
+        n = normalize(mat3(T, B, N) * tn);
+    }
+    if (!gl_FrontFacing) n = -n;     // the surface is open: light its back side too
+
+    vec3 L = normalize(lightPosition - vPosition);
+    vec3 V = normalize(-vPosition);
+
+    vec3 diffuseColor = texture2D(diffuseMap, vTexCoord).rgb;
+    float specularMask = texture2D(specularMap, vTexCoord).r;
+
+    float lambert = max(dot(n, L), 0.0);
+
+    vec3 ambient  = lightAmbient * diffuseColor;
+    vec3 diffuse  = lightDiffuse * diffuseColor * lambert;
+    vec3 specular = vec3(0.0);
+    if (lambert > 0.0) {
+        vec3 R = reflect(-L, n);
+        specular = lightSpecular * specularMask * pow(max(dot(R, V), 0.0), shininess);
+    }
+
+    // --- debug views: show one layer at a time -------------------------------
+    if (viewMode == 1) { gl_FragColor = vec4(diffuseColor, 1.0); return; }               // diffuse texture only (unlit)
+    if (viewMode == 2) { gl_FragColor = vec4(vec3(specularMask), 1.0); return; }         // specular texture only
+    if (viewMode == 3) { gl_FragColor = vec4(texture2D(normalMap, vTexCoord).rgb, 1.0); return; }  // normal texture as colours
+    if (viewMode == 4) {                                                                  // lighting only: white material
+        vec3 w = lightAmbient + lightDiffuse * lambert;
+        if (lambert > 0.0) w += lightSpecular * pow(max(dot(reflect(-L, n), V), 0.0), shininess);
+        gl_FragColor = vec4(w, 1.0);
+        return;
+    }
+
+    gl_FragColor = vec4(ambient + diffuse + specular, 1.0);   // 0: everything combined
+}`;
+
+
+// ---------------------------------------------------------------------------
+// Light marker shaders: draw the light source as a single point
+// ---------------------------------------------------------------------------
+
+const lightVertexShaderSource = `
+attribute vec3 vertex;
+uniform mat4 ProjectionMatrix;
+
+void main() {
+    gl_Position = ProjectionMatrix * vec4(vertex, 1.0);   // vertex is already in eye coordinates
+    gl_PointSize = 12.0;
+}`;
+
+const lightFragmentShaderSource = `
+precision mediump float;
+
+void main() {
+    vec2 c = gl_PointCoord - vec2(0.5);
+    if (dot(c, c) > 0.25) discard;      // round point
+    gl_FragColor = vec4(1.0, 1.0, 0.6, 1.0);
+}`;
